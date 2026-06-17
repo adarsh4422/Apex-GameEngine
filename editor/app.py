@@ -848,8 +848,12 @@ def create_application(argv: list[str] | None = None) -> QApplication:
     font = QFont("Segoe UI", 9)
     app.setFont(font)
 
-    # Load application icon
-    icon_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "apex.ico")
+    # Load application icon — handle PyInstaller bundled mode
+    if getattr(sys, 'frozen', False):
+        base_path = os.path.dirname(sys.executable)
+    else:
+        base_path = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    icon_path = os.path.join(base_path, "apex.ico")
     if os.path.exists(icon_path):
         app.setWindowIcon(QIcon(icon_path))
 

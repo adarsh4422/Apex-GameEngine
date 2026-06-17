@@ -9,6 +9,7 @@ when play mode ends — ensuring the editor state is never lost.
 from __future__ import annotations
 
 from engine.scene import Scene, GameObject
+from engine.scripting import ScriptComponent
 
 
 class GameLoop:
@@ -53,7 +54,14 @@ class GameLoop:
         """Recursively update components on *objects* and their children."""
         for go in objects:
             for comp in go.components:
-                if comp.enabled:
+                if not comp.enabled:
+                    continue
+                if isinstance(comp, ScriptComponent):
+                    if not comp._started:
+                        comp.compile_script()
+                        comp.start()
+                    comp.update(dt)
+                else:
                     comp.update(dt)
             self._update_objects(go.children, dt)
 

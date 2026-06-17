@@ -18,6 +18,7 @@ from engine.scene import (
     COMPONENT_REGISTRY
 )
 from engine.audio import AudioSource
+from engine.scripting import ScriptComponent
 
 
 class InspectorPanel(QDockWidget):
@@ -252,6 +253,8 @@ class InspectorPanel(QDockWidget):
             return self._create_sprite_renderer_editor(comp)
         elif isinstance(comp, AudioSource):
             return self._create_audio_source_editor(comp)
+        elif isinstance(comp, ScriptComponent):
+            return self._create_script_component_editor(comp)
         else:
             return self._create_generic_component_editor(comp)
 
@@ -584,6 +587,10 @@ class InspectorPanel(QDockWidget):
         audio_action = menu.addAction("Audio Source")
         audio_action.triggered.connect(lambda: self._add_component(AudioSource))
 
+        menu.addSeparator()
+        script_action = menu.addAction("Script (Python)")
+        script_action.triggered.connect(lambda: self._add_component(ScriptComponent))
+
         # Position menu below the button
         sender = self.sender()
         if sender:
@@ -614,7 +621,136 @@ class InspectorPanel(QDockWidget):
             comp.loop = False
             comp.play_on_start = False
             comp.is_music = False
+        elif isinstance(comp, ScriptComponent):
+            comp.script_path = ""
+            comp.script_source = ""
 
         self._current_go.add_component(comp)
         self._rebuild_ui()
+        self.property_changed.emit()
+
+    # --- Script Component Editor ---
+
+    def _create_script_component_editor(self, comp: ScriptComponent) -> QGroupBox:
+        """Create editor for ScriptComponent."""
+        group = QGroupBox("Script (Python)")
+        group.setCheckable(True)
+        group.setChecked(comp.enabled)
+        group.toggled.connect(lambda checked: self._set_comp_enabled(comp, checked))
+        layout = QVBoxLayout(group)
+
+        # Script path
+        path_layout = QHBoxLayout()
+        path_label = QLabel("Script File:")
+        path_label.setFixedWidth(70)
+        path_layout.addWidget(path_label)
+
+        path_edit = QLineEdit(comp.script_path)
+        path_edit.setPlaceholderText("Path to .py script...")
+        path_edit.textChanged.connect(lambda text: setattr(comp, 'script_path', text))
+        path_edit.textChanged.connect(lambda: self.property_changed.emit())
+        path_layout.addWidget(path_edit)
+
+        browse_btn = QPushButton("...")
+        browse_btn.setFixedWidth(30)
+        browse_btn.clicked.connect(lambda: self._browse_script_path(comp, path_edit))
+        path_layout.addWidget(browse_btn)
+        layout.addLayout(path_layout)
+
+        # Edit script button
+        btn_layout = QHBoxLayout()
+
+        edit_btn = QPushButton("Edit Script")
+        edit_btn.setStyleSheet("""
+            QPushButton {
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                    stop:0 #00BFFF, stop:1 #7B2FBE);
+                color: white; font-weight: bold;
+                border: none; border-radius: 3px; padding: 5px 12px;
+            }
+        """)
+        edit_btn.clicked.connect(lambda: self._open_script_editor(comp))
+        btn_layout.addWidget(edit_btn)
+
+        compile_btn = QPushButton("Compile")
+        compile_btn.clicked.connect(lambda: self._compile_script(comp))
+        btn_layout.addWidget(compile_btn)
+
+        layout.addLayout(btn_layout)
+
+        # Script source preview
+        if comp.script_source and not comp.script_path:
+            preview = QLabel("Inline script (" + str(len(comp.script_source.splitlines())) + " lines)")
+            preview.setStyleSheet("color: #7B2FBE; font-style: italic;")
+            layout.addWidget(preview)
+        elif comp.script_path:
+            info = QLabel(comp.script_path.split('/')[-1].split('\\')[-1] if comp.script_path else "No file")
+            info.setStyleSheet("color: #00BFFF; font-style: italic;")
+            layout.addWidget(info)
+
+        # Remove button
+        remove_btn = QPushButton("Remove")
+        remove_btn.setFixedWidth(60)
+        remove_btn.setStyleSheet("QPushButton { color: #FF4444; }")
+        remove_btn.clicked.connect(lambda: self._remove_component(comp))
+        layout.addWidget(remove_btn, alignment=Qt.AlignmentFlag.AlignRight)
+
+        return group
+
+    def _browse_script_path(self, comp: ScriptComponent, line_edit: QLineEdit):
+        """Browse for a .py script file."""
+        import os
+        start_dir = os.path.join(os.getcwd(), "assets")
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Select Script", start_dir,
+            "Python Scripts (*.py);;All Files (*)"
+        )
+        if path:
+            comp.script_path = path
+            line_edit.setText(path)
+            self.property_changed.emit()
+
+    def _open_script_editor(self, comp: ScriptComponent):
+        """Open the script editor dialog."""
+        import os
+        from editor.script_editor import ScriptEditorDialog
+
+        # Load source from file or inline
+        source = comp.script_source
+        if comp.script_path and os.path.isfile(comp.script_path):
+            try:
+                with open(comp.script_path, 'r', encoding='utf-8') as f:
+                    source = f.read()
+            except Exception:
+                pass
+        elif not source:
+            # Provide a template
+            source = '''# Apex Game Script\n# Available: game_object, transform, Time, Input, Debug, Vector3\n\ndef start():\n    Debug.log("Hello from " + game_object.name)\n\ndef update():\n    speed = 2.0\n    transform.rotation[1] += speed * Time.delta_time\n'''
+
+        result = ScriptEditorDialog.edit_script(source, "Script Editor", self)
+        if result is not None:
+            if comp.script_path and os.path.isfile(comp.script_path):
+                # Save back to file
+                try:
+                    with open(comp.script_path, 'w', encoding='utf-8') as f:
+                        f.write(result)
+                except Exception:
+                    pass
+            else:
+                comp.script_source = result
+            self._rebuild_ui()
+            self.property_changed.emit()
+
+    def _compile_script(self, comp: ScriptComponent):
+        """Test-compile the script."""
+        success = comp.compile_script()
+        if success:
+            from PyQt6.QtWidgets import QMessageBox
+            QMessageBox.information(self, "Compile", "Script compiled successfully!")
+        else:
+            from PyQt6.QtWidgets import QMessageBox
+            QMessageBox.warning(self, "Compile Error", "Script has errors. Check the console.")
+
+    def _set_comp_enabled(self, comp: Component, enabled: bool):
+        comp.enabled = enabled
         self.property_changed.emit()

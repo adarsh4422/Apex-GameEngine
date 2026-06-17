@@ -5,6 +5,7 @@ Primary editor window with menu bar, dock layout, and scene management.
 from __future__ import annotations
 
 import os
+import sys
 import shutil
 
 from PyQt6.QtWidgets import (
@@ -37,18 +38,18 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("Apex Game Engine — Untitled Scene")
         self.setMinimumSize(1200, 800)
 
+        # Determine project root — handle PyInstaller bundled mode
+        if getattr(sys, 'frozen', False):
+            self._project_root = os.path.dirname(sys.executable)
+        else:
+            self._project_root = os.path.dirname(
+                os.path.dirname(os.path.abspath(__file__))
+            )
+
         # Window icon
-        icon_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "apex.ico"
-        )
+        icon_path = os.path.join(self._project_root, "apex.ico")
         if os.path.exists(icon_path):
             self.setWindowIcon(QIcon(icon_path))
-
-        # Project root
-        self._project_root = os.path.dirname(
-            os.path.dirname(os.path.abspath(__file__))
-        )
 
         # Current scene
         self._scene = Scene(name="Untitled Scene")
@@ -85,6 +86,9 @@ class MainWindow(QMainWindow):
         self.showMaximized()
         self.log("Apex Game Engine initialized.", "info")
         self.log(f"Project root: {self._project_root}", "info")
+
+        # --- Default Scene with Cube ---
+        self._create_default_scene()
 
     # --- Layout Setup ---
 
@@ -266,6 +270,21 @@ class MainWindow(QMainWindow):
             self.load_scene(path)
 
     # --- Game Object Management ---
+
+    def _create_default_scene(self):
+        """Create a default scene with a Cube so the viewport isn't empty."""
+        # Default Cube
+        cube = GameObject(name="Cube")
+        mesh = MeshRenderer()
+        mesh.mesh_type = "cube"
+        mesh.color = [0.5, 0.7, 1.0, 1.0]  # Light blue
+        cube.add_component(mesh)
+        self._scene.add_game_object(cube)
+
+        self._hierarchy.refresh(self._scene)
+        self._viewport.refresh()
+        self.log("Default scene created with Cube.", "info")
+
 
     def create_game_object(self, name: str, mesh_type: str | None = None):
         """
